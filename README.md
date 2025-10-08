@@ -1,6 +1,6 @@
-# 🚀 Nexus Gateway
+# 🚀 Gatekeeper
 
-> A compliance-first API gateway for regulated industries
+> Your API security checkpoint for enterprise compliance
 
 **Status**: 🟢 Production Ready (Core Features)  
 **Version**: 0.1.0  
@@ -13,7 +13,7 @@ Mid-market companies in regulated industries need API gateways but face two prob
 1. **Enterprise solutions are overkill** - Kong, Apigee, and MuleSoft cost $50k+/year and require dedicated teams
 2. **Open source solutions lack compliance features** - No audit trails, no compliance documentation, no enterprise support
 
-Nexus Gateway solves this by providing:
+Gatekeeper solves this by providing:
 - ✅ **10-minute deployment** - `docker-compose up` and you're running
 - ✅ **Compliance-ready** - Built-in audit logging and compliance documentation
 - ✅ **Boring technology** - Python + WSGI = reliable and auditable

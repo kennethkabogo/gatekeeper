@@ -1,10 +1,10 @@
 #!/bin/bash
-# Nexus Gateway - Quick Start Script
+# Gatekeeper - Quick Start Script
 # Run this to get started in 30 seconds
 
 set -e
 
-echo "🚀 Nexus Gateway - Quick Start"
+echo "🚀 Gatekeeper - Quick Start"
 echo "================================"
 echo ""
 
@@ -27,7 +27,7 @@ echo "✅ docker-compose is installed"
 echo ""
 
 # Start the gateway
-echo "🔨 Building and starting Nexus Gateway..."
+echo "🔨 Building and starting Gatekeeper..."
 docker-compose up -d --build
 
 echo ""
@@ -43,7 +43,7 @@ fi
 
 echo ""
 echo "================================"
-echo "🎉 Nexus Gateway is running!"
+echo "🎉 Gatekeeper is running!"
 echo "================================"
 echo ""
 echo "📍 Dashboard:  http://localhost:8000"

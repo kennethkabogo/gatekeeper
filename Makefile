@@ -11,11 +11,11 @@ run: ## Run the gateway locally
 
 docker-build: ## Build Docker image
 	@echo "🔨 Building Docker image..."
-	docker build -t nexus-gateway:latest .
+	docker build -t gatekeeper:latest .
 
 docker-run: docker-build ## Build and run Docker container
 	@echo "🚀 Running Docker container..."
-	docker run -p 8000:8000 --name nexus-gateway nexus-gateway:latest
+	docker run -p 8000:8000 --name gatekeeper gatekeeper:latest
 
 docker-up: ## Start with docker-compose
 	@echo "🚀 Starting with Docker Compose..."
@@ -42,7 +42,7 @@ test: ## Test the gateway
 clean: ## Clean up containers and images
 	@echo "🧹 Cleaning up..."
 	docker-compose down -v
-	docker rmi nexus-gateway:latest 2>/dev/null || true
+	docker rmi gatekeeper:latest 2>/dev/null || true
 	rm -rf __pycache__
 	@echo "✅ Cleaned up"
 

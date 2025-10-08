@@ -1,11 +1,11 @@
 version: '3.8'
 
 services:
-  nexus-gateway:
+  gatekeeper:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: nexus-gateway
+    container_name: gatekeeper
     ports:
       - "8000:8000"
     environment:
@@ -20,7 +20,7 @@ services:
       retries: 3
       start_period: 5s
     networks:
-      - nexus-network
+      - gatekeeper-network
     labels:
       - "com.nexus.service=gateway"
       - "com.nexus.version=0.1.0"
@@ -38,6 +38,6 @@ services:
           memory: 128M
 
 networks:
-  nexus-network:
+  gatekeeper-network:
     driver: bridge
-    name: nexus-network
+    name: gatekeeper-network

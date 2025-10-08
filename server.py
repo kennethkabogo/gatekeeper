@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-Nexus Gateway - Core Server
-A compliance-first API gateway for regulated industries
+Gatekeeper - Core Server
+Your API security checkpoint for enterprise compliance
 """
 
 import json
@@ -20,7 +20,7 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 
-class NexusGateway:
+class GatekeeperGateway:
     """
     Core API Gateway with routing, health checks, and metrics.
     Designed for compliance and enterprise deployments.
@@ -31,7 +31,7 @@ class NexusGateway:
         self.start_time = time.time()
         self.request_count = 0
         self._register_routes()
-        logger.info("Nexus Gateway initialized")
+        logger.info("Gatekeeper initialized")
     
     def route(self, path, methods=None):
         """Decorator to register routes"""
@@ -55,7 +55,7 @@ class NexusGateway:
             <!DOCTYPE html>
             <html>
             <head>
-                <title>Nexus Gateway</title>
+                <title>Gatekeeper</title>
                 <meta charset="utf-8">
                 <meta name="viewport" content="width=device-width, initial-scale=1">
                 <style>
@@ -101,9 +101,9 @@ class NexusGateway:
                 </style>
             </head>
             <body>
-                <h1>🚀 Nexus Gateway</h1>
+                <h1>🚀 Gatekeeper</h1>
                 <p><strong>Status:</strong> Running</p>
-                <p>A compliance-first API gateway for regulated industries.</p>
+                <p>Your API security checkpoint for enterprise compliance.</p>
                 
                 <h2>Available Endpoints</h2>
                 
@@ -151,7 +151,7 @@ class NexusGateway:
                 
                 <hr>
                 <p style="color: #64748b; font-size: 14px;">
-                    Nexus Gateway v0.1.0 | 
+                    Gatekeeper v0.1.0 | 
                     <a href="https://github.com/yourusername/nexus-gateway">Documentation</a>
                 </p>
             </body>
@@ -179,17 +179,17 @@ class NexusGateway:
         def metrics(environ):
             """Prometheus-compatible metrics"""
             uptime = time.time() - self.start_time
-            metrics_text = f"""# HELP nexus_uptime_seconds Server uptime in seconds
-# TYPE nexus_uptime_seconds gauge
-nexus_uptime_seconds {uptime:.2f}
+            metrics_text = f"""# HELP gatekeeper_uptime_seconds Server uptime in seconds
+# TYPE gatekeeper_uptime_seconds gauge
+gatekeeper_uptime_seconds {uptime:.2f}
 
-# HELP nexus_requests_total Total number of requests
-# TYPE nexus_requests_total counter
-nexus_requests_total {self.request_count}
+# HELP gatekeeper_requests_total Total number of requests
+# TYPE gatekeeper_requests_total counter
+gatekeeper_requests_total {self.request_count}
 
-# HELP nexus_info Server information
-# TYPE nexus_info gauge
-nexus_info{{version="0.1.0"}} 1
+# HELP gatekeeper_info Server information
+# TYPE gatekeeper_info gauge
+gatekeeper_info{{version="0.1.0"}} 1
 """
             return {
                 'status': '200 OK',
@@ -282,7 +282,7 @@ nexus_info{{version="0.1.0"}} 1
             'status': status,
             'headers': [
                 ('Content-Type', 'application/json'),
-                ('X-Nexus-Version', '0.1.0')
+                ('X-Gatekeeper-Version', '0.1.0')
             ],
             'body': json.dumps(data, indent=2)
         }
@@ -293,7 +293,7 @@ nexus_info{{version="0.1.0"}} 1
             'status': status,
             'headers': [
                 ('Content-Type', 'text/html; charset=utf-8'),
-                ('X-Nexus-Version', '0.1.0')
+                ('X-Gatekeeper-Version', '0.1.0')
             ],
             'body': html
         }
@@ -350,10 +350,10 @@ def main():
     port = int(os.getenv('PORT', 8000))
     host = os.getenv('HOST', '0.0.0.0')
     
-    app = NexusGateway()
+    app = GatekeeperGateway()
     
     logger.info(f'{{"event": "server_starting", "host": "{host}", "port": {port}}}')
-    print(f"🚀 Nexus Gateway starting on http://{host}:{port}")
+    print(f"🚀 Gatekeeper starting on http://{host}:{port}")
     print(f"📊 Health check: http://{host}:{port}/health")
     print(f"📈 Metrics: http://{host}:{port}/metrics")
     print(f"📝 Press Ctrl+C to stop")
