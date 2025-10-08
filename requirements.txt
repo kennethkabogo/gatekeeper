@@ -1,0 +1,10 @@
+# Nexus Gateway - Production Dependencies
+# Minimal dependencies for enterprise deployments
+
+# No external dependencies needed for core functionality!
+# The gateway uses only Python standard library for maximum reliability
+
+# Future additions (commented out for now):
+# pyjwt>=2.8.0         # For JWT authentication (Phase 2)
+# pyyaml>=6.0          # For YAML configuration (Phase 2)
+# prometheus-client    # For advanced Prometheus metrics (Phase 3)
