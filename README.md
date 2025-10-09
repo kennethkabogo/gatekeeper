@@ -24,9 +24,9 @@ Gatekeeper solves this by providing:
 ### Run with Docker Compose (Recommended)
 
 docker-compose up -d
-curl http://localhost:8000/health
+curl http://localhost:8080/health
 
-Visit http://localhost:8000 to see the dashboard.
+Visit http://localhost:8080 to see the dashboard.
 
 ### Run Locally
 
@@ -51,13 +51,13 @@ python server.py
 ## Testing
 
 Health check:
-curl http://localhost:8000/health
+curl http://localhost:8080/health
 
 Metrics:
-curl http://localhost:8000/metrics
+curl http://localhost:8080/metrics
 
 Echo test:
-curl -X POST http://localhost:8000/api/echo -H "Content-Type: application/json" -d '{"message": "Hello Gatekeeper"}'
+curl -X POST http://localhost:8080/api/echo -H "Content-Type: application/json" -d '{"message": "Hello Gatekeeper"}'
 
 ## Roadmap
 

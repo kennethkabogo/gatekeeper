@@ -1,0 +1,67 @@
+# Gatekeeper Configuration
+# Copy this file to config.yaml and customize for your environment
+
+# Server settings
+server:
+  host: 0.0.0.0
+  port: 8080
+  log_level: INFO  # DEBUG, INFO, WARNING, ERROR
+
+# JWT Authentication
+jwt:
+  token_expiry: 3600  # Token lifetime in seconds (1 hour)
+  algorithm: RS256    # Only RS256 is supported
+
+# Rate Limiting
+rate_limiting:
+  enabled: true
+  default_limit: 100        # Requests per minute for anonymous users
+  authenticated_limit: 1000 # Requests per minute for authenticated users
+  window_seconds: 60        # Time window in seconds
+  
+  # Per-endpoint rate limits (overrides default)
+  endpoint_limits:
+    /auth/login: 10         # Prevent brute force attacks
+    /auth/refresh: 50
+    /api/heavy-endpoint: 10
+
+# CORS (Cross-Origin Resource Sharing)
+cors:
+  enabled: true
+  
+  # Allowed origins (use ['*'] to allow all, or specify domains)
+  allowed_origins:
+    - '*'
+    # - https://example.com
+    # - https://app.example.com
+  
+  allowed_methods:
+    - GET
+    - POST
+    - PUT
+    - DELETE
+    - OPTIONS
+    - PATCH
+  
+  allowed_headers:
+    - Content-Type
+    - Authorization
+    - X-Requested-With
+  
+  allow_credentials: true
+  max_age: 86400  # Preflight cache duration in seconds (24 hours)
+
+# Security settings
+security:
+  require_https: false  # Set to true in production
+  allowed_hosts:
+    - '*'
+    # - example.com
+    # - api.example.com
+
+# Environment variable overrides:
+# GATEKEEPER_SERVER_PORT=8080
+# GATEKEEPER_SERVER_HOST=127.0.0.1
+# GATEKEEPER_JWT_TOKEN_EXPIRY=7200
+# GATEKEEPER_RATE_LIMITING_ENABLED=false
+# GATEKEEPER_CORS_ALLOWED_ORIGINS=https://example.com,https://app.example.com
