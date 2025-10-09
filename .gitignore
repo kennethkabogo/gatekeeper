@@ -45,3 +45,7 @@ htmlcov/
 # Backup files
 *_OLD_*/
 *.backup
+
+# Backup files
+*.backup*
+server.py.backup*
