@@ -15,6 +15,7 @@ from urllib.parse import parse_qs
 from auth.jwt_handler import JWTHandler
 from middleware.auth import AuthMiddleware
 from middleware.rate_limiter import RateLimiter
+from middleware.cors import CORSMiddleware
 
 # Configure structured logging
 logging.basicConfig(
@@ -27,7 +28,7 @@ logger = logging.getLogger(__name__)
 
 class Gatekeeper:
     """
-    Core API Gateway with routing, health checks, metrics, authentication, and rate limiting.
+    Core API Gateway with routing, health checks, metrics, authentication, rate limiting, and CORS.
     Designed for compliance and enterprise deployments.
     """
     
@@ -47,6 +48,13 @@ class Gatekeeper:
         # Set stricter limits for auth endpoints to prevent brute force
         self.rate_limiter.set_endpoint_limit('/auth/login', 10)  # 10 login attempts per minute
         
+        # Initialize CORS
+        self.cors_middleware = CORSMiddleware(
+            allowed_origins=['*'],  # In production: specify exact origins
+            allowed_methods=['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+            allow_credentials=True
+        )
+        
         # Demo user database (replace with real database in production)
         self.users = {
             'admin': {
@@ -64,7 +72,7 @@ class Gatekeeper:
         }
         
         self._register_routes()
-        logger.info("Gatekeeper initialized with JWT authentication and rate limiting")
+        logger.info("Gatekeeper initialized with JWT authentication, rate limiting, and CORS")
     
     def route(self, path, methods=None):
         """Decorator to register routes"""
@@ -81,7 +89,8 @@ class Gatekeeper:
     def _register_routes(self):
         """Register all core routes"""
         
-        @self.route('/', ['GET'])
+        @self.route('/', ['GET', 'OPTIONS'])
+        @self.cors_middleware.enable
         @self.rate_limiter.limit
         def home(environ):
             """Landing page with API documentation"""
@@ -145,12 +154,24 @@ class Gatekeeper:
                         border-radius: 6px;
                         margin: 20px 0;
                     }}
+                    .cors-info {{
+                        background: #dbeafe;
+                        padding: 12px;
+                        border-radius: 6px;
+                        margin: 20px 0;
+                    }}
                 </style>
             </head>
             <body>
                 <h1>Gatekeeper</h1>
-                <p><strong>Status:</strong> Running with JWT Authentication & Rate Limiting</p>
+                <p><strong>Status:</strong> Running with JWT, Rate Limiting & CORS</p>
                 <p>Your API security checkpoint for enterprise compliance.</p>
+                
+                <div class="cors-info">
+                    <strong>CORS Enabled:</strong> Cross-origin requests allowed<br>
+                    Credentials: Enabled<br>
+                    Exposed Headers: Rate limit headers, version
+                </div>
                 
                 <div class="rate-limit">
                     <strong>Rate Limits:</strong><br>
@@ -249,7 +270,8 @@ class Gatekeeper:
         
         # ===== Authentication Endpoints =====
         
-        @self.route('/auth/login', ['POST'])
+        @self.route('/auth/login', ['POST', 'OPTIONS'])
+        @self.cors_middleware.enable
         @self.rate_limiter.limit
         def login(environ):
             """Login endpoint - returns JWT token (RATE LIMITED: 10/min)"""
@@ -292,7 +314,8 @@ class Gatekeeper:
                 }
             })
         
-        @self.route('/auth/refresh', ['POST'])
+        @self.route('/auth/refresh', ['POST', 'OPTIONS'])
+        @self.cors_middleware.enable
         @self.rate_limiter.limit
         def refresh(environ):
             """Refresh token endpoint"""
@@ -316,7 +339,8 @@ class Gatekeeper:
                     'message': str(e)
                 }, '401 Unauthorized')
         
-        @self.route('/auth/verify', ['GET'])
+        @self.route('/auth/verify', ['GET', 'OPTIONS'])
+        @self.cors_middleware.enable
         @self.rate_limiter.limit
         def verify(environ):
             """Verify token validity"""
@@ -342,7 +366,8 @@ class Gatekeeper:
         
         # ===== Public Endpoints =====
         
-        @self.route('/health', ['GET'])
+        @self.route('/health', ['GET', 'OPTIONS'])
+        @self.cors_middleware.enable
         def health(environ):
             """Health check endpoint (NO rate limit for monitoring)"""
             return self.json_response({
@@ -350,7 +375,8 @@ class Gatekeeper:
                 'timestamp': datetime.utcnow().isoformat() + 'Z'
             })
         
-        @self.route('/ready', ['GET'])
+        @self.route('/ready', ['GET', 'OPTIONS'])
+        @self.cors_middleware.enable
         def ready(environ):
             """Readiness probe (NO rate limit for orchestration)"""
             return self.json_response({
@@ -358,7 +384,8 @@ class Gatekeeper:
                 'timestamp': datetime.utcnow().isoformat() + 'Z'
             })
         
-        @self.route('/metrics', ['GET'])
+        @self.route('/metrics', ['GET', 'OPTIONS'])
+        @self.cors_middleware.enable
         @self.rate_limiter.limit
         def metrics(environ):
             """Prometheus-compatible metrics"""
@@ -383,7 +410,8 @@ gatekeeper_info{{version="0.2.0"}} 1
         
         # ===== Protected Endpoints =====
         
-        @self.route('/api/routes', ['GET'])
+        @self.route('/api/routes', ['GET', 'OPTIONS'])
+        @self.cors_middleware.enable
         @self.rate_limiter.limit
         @self.auth_middleware.require_auth
         def list_routes(environ):
@@ -405,7 +433,8 @@ gatekeeper_info{{version="0.2.0"}} 1
                 'total': len(route_list)
             })
         
-        @self.route('/api/status', ['GET'])
+        @self.route('/api/status', ['GET', 'OPTIONS'])
+        @self.cors_middleware.enable
         @self.rate_limiter.limit
         @self.auth_middleware.require_auth
         def status(environ):
@@ -415,6 +444,7 @@ gatekeeper_info{{version="0.2.0"}} 1
                 'service': 'gatekeeper',
                 'version': '0.2.0',
                 'status': 'operational',
+                'features': ['jwt', 'rate-limiting', 'cors'],
                 'uptime_seconds': int(time.time() - self.start_time),
                 'uptime_human': self._get_uptime(),
                 'requests_served': self.request_count,
@@ -422,7 +452,8 @@ gatekeeper_info{{version="0.2.0"}} 1
                 'timestamp': datetime.utcnow().isoformat() + 'Z'
             })
         
-        @self.route('/api/echo', ['POST'])
+        @self.route('/api/echo', ['POST', 'OPTIONS'])
+        @self.cors_middleware.enable
         @self.rate_limiter.limit
         @self.auth_middleware.require_auth
         def echo(environ):
@@ -438,7 +469,8 @@ gatekeeper_info{{version="0.2.0"}} 1
                 'user_agent': environ.get('HTTP_USER_AGENT')
             })
         
-        @self.route('/api/profile', ['GET'])
+        @self.route('/api/profile', ['GET', 'OPTIONS'])
+        @self.cors_middleware.enable
         @self.rate_limiter.limit
         @self.auth_middleware.require_auth
         def profile(environ):
@@ -567,7 +599,7 @@ def main():
     print(f"Gatekeeper starting on http://{host}:{port}")
     print(f"Health check: http://{host}:{port}/health")
     print(f"Metrics: http://{host}:{port}/metrics")
-    print(f"Rate limits: 100/min (anonymous), 1000/min (authenticated)")
+    print(f"Features: JWT Auth, Rate Limiting, CORS")
     print(f"Press Ctrl+C to stop")
     
     with make_server(host, port, app) as httpd:
