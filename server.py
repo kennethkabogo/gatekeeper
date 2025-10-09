@@ -16,6 +16,7 @@ from auth.jwt_handler import JWTHandler
 from middleware.auth import AuthMiddleware
 from middleware.rate_limiter import RateLimiter
 from middleware.cors import CORSMiddleware
+from middleware.request_id import RequestIDMiddleware
 from config.config_loader import ConfigLoader
 
 # Configure structured logging
@@ -94,6 +95,10 @@ class Gatekeeper:
             self.cors_middleware = None
             logger.info("CORS disabled")
         
+        # Initialize Request ID tracking
+        self.request_id_middleware = RequestIDMiddleware()
+        logger.info("Request ID tracking enabled")
+        
         # Demo user database (replace with real database in production)
         self.users = {
             'admin': {
@@ -127,6 +132,9 @@ class Gatekeeper:
     
     def _apply_middleware(self, handler):
         """Apply middleware decorators conditionally"""
+        # Apply request ID first (innermost)
+        handler = self.request_id_middleware.add_request_id(handler)
+        
         # Apply CORS if enabled
         if self.cors_middleware:
             handler = self.cors_middleware.enable(handler)
@@ -212,13 +220,16 @@ class Gatekeeper:
             </head>
             <body>
                 <h1>Gatekeeper</h1>
-                <p><strong>Status:</strong> Operational with YAML Configuration</p>
+                <p><strong>Status:</strong> Operational with Phase 2 Complete</p>
                 <p>Your API security checkpoint for enterprise compliance.</p>
                 
                 <div class="config-info">
-                    <strong>Configuration:</strong><br>
+                    <strong>Phase 2 Features:</strong><br>
+                    JWT Authentication: Enabled (RS256)<br>
                     Rate Limiting: {rate_limit_status}<br>
                     CORS: {cors_status}<br>
+                    Request ID Tracing: Enabled<br>
+                    YAML Configuration: Enabled<br>
                     JWT Token Expiry: {self.config.get('jwt', 'token_expiry')}s<br>
                     <small>Edit config.yaml to customize</small>
                 </div>
@@ -424,13 +435,14 @@ class Gatekeeper:
                 'timestamp': datetime.utcnow().isoformat() + 'Z'
             })
         
-        # Health doesn't need rate limiting
+        # Health with request ID and CORS only (no rate limiting)
+        health_with_id = self.request_id_middleware.add_request_id(health)
         if self.cors_middleware:
-            self.routes['GET:/health'] = self.cors_middleware.enable(health)
-            self.routes['OPTIONS:/health'] = self.cors_middleware.enable(health)
+            self.routes['GET:/health'] = self.cors_middleware.enable(health_with_id)
+            self.routes['OPTIONS:/health'] = self.cors_middleware.enable(health_with_id)
         else:
-            self.routes['GET:/health'] = health
-            self.routes['OPTIONS:/health'] = health
+            self.routes['GET:/health'] = health_with_id
+            self.routes['OPTIONS:/health'] = health_with_id
         
         @self.route('/ready', ['GET', 'OPTIONS'])
         def ready(environ):
@@ -440,13 +452,14 @@ class Gatekeeper:
                 'timestamp': datetime.utcnow().isoformat() + 'Z'
             })
         
-        # Ready doesn't need rate limiting
+        # Ready with request ID and CORS only (no rate limiting)
+        ready_with_id = self.request_id_middleware.add_request_id(ready)
         if self.cors_middleware:
-            self.routes['GET:/ready'] = self.cors_middleware.enable(ready)
-            self.routes['OPTIONS:/ready'] = self.cors_middleware.enable(ready)
+            self.routes['GET:/ready'] = self.cors_middleware.enable(ready_with_id)
+            self.routes['OPTIONS:/ready'] = self.cors_middleware.enable(ready_with_id)
         else:
-            self.routes['GET:/ready'] = ready
-            self.routes['OPTIONS:/ready'] = ready
+            self.routes['GET:/ready'] = ready_with_id
+            self.routes['OPTIONS:/ready'] = ready_with_id
         
         @self.route('/metrics', ['GET', 'OPTIONS'])
         def metrics(environ):
@@ -478,11 +491,6 @@ gatekeeper_info{{version="0.2.0"}} 1
         @self.route('/api/routes', ['GET', 'OPTIONS'])
         def list_routes(environ):
             """List all registered routes (PROTECTED)"""
-            # Apply auth
-            result = self.auth_middleware.require_auth(lambda e: None)(environ)
-            if 'error' in str(result):
-                return result
-            
             routes = {}
             for key in self.routes.keys():
                 method, path = key.split(':', 1)
@@ -511,15 +519,19 @@ gatekeeper_info{{version="0.2.0"}} 1
         def status(environ):
             """Server status and statistics (PROTECTED)"""
             user = environ.get('gatekeeper.user', {})
+            request_id = environ.get('gatekeeper.request_id', 'unknown')
+            
             return self.json_response({
                 'service': 'gatekeeper',
                 'version': '0.2.0',
                 'status': 'operational',
+                'request_id': request_id,
                 'features': {
                     'jwt': True,
                     'rate_limiting': self.rate_limiter is not None,
                     'cors': self.cors_middleware is not None,
-                    'yaml_config': True
+                    'yaml_config': True,
+                    'request_id_tracing': True
                 },
                 'uptime_seconds': int(time.time() - self.start_time),
                 'uptime_human': self._get_uptime(),
@@ -539,9 +551,11 @@ gatekeeper_info{{version="0.2.0"}} 1
             """Echo endpoint for testing (PROTECTED)"""
             body = self._get_request_body(environ)
             user = environ.get('gatekeeper.user', {})
+            request_id = environ.get('gatekeeper.request_id', 'unknown')
             
             return self.json_response({
                 'echo': body,
+                'request_id': request_id,
                 'received_at': datetime.utcnow().isoformat() + 'Z',
                 'authenticated_as': user.get('username'),
                 'client_ip': environ.get('REMOTE_ADDR'),
@@ -643,9 +657,11 @@ gatekeeper_info{{version="0.2.0"}} 1
         method = environ['REQUEST_METHOD']
         path = environ['PATH_INFO']
         
-        # Log request
+        # Log request with request ID if available
+        request_id = environ.get('gatekeeper.request_id', 'unknown')
         logger.info(
             f'{{"method": "{method}", "path": "{path}", '
+            f'"request_id": "{request_id}", '
             f'"client": "{environ.get("REMOTE_ADDR")}", '
             f'"user_agent": "{environ.get("HTTP_USER_AGENT", "unknown")}"}}'
         )
@@ -658,7 +674,7 @@ gatekeeper_info{{version="0.2.0"}} 1
             try:
                 response = handler(environ)
             except Exception as e:
-                logger.error(f'{{"error": "{str(e)}", "path": "{path}"}}')
+                logger.error(f'{{"error": "{str(e)}", "path": "{path}", "request_id": "{request_id}"}}')
                 response = self.error_response(
                     'Internal server error',
                     '500 Internal Server Error'
@@ -681,12 +697,13 @@ def main():
     # Override with config
     app = Gatekeeper()
     
-    port = app.config.get('server', 'port', default=8000)
+    port = app.config.get('server', 'port', default=8080)
     host = app.config.get('server', 'host', default='0.0.0.0')
     
     logger.info(f'{{"event": "server_starting", "host": "{host}", "port": {port}}}')
     print(f"Gatekeeper starting on http://{host}:{port}")
     print(f"Configuration: YAML-based (config.yaml)")
+    print(f"Phase 2 Features: JWT, Rate Limiting, CORS, Request ID Tracing")
     print(f"Health check: http://{host}:{port}/health")
     print(f"Press Ctrl+C to stop")
     

@@ -43,7 +43,8 @@ class CORSMiddleware:
             'X-RateLimit-Limit',
             'X-RateLimit-Remaining', 
             'X-RateLimit-Reset',
-            'X-Gatekeeper-Version'
+            'X-Gatekeeper-Version',
+            'X-Request-ID'  # Added for request tracing
         ]
         self.max_age = max_age
         self.allow_credentials = allow_credentials
