@@ -11,6 +11,10 @@ from datetime import datetime
 from wsgiref.simple_server import make_server
 from urllib.parse import parse_qs
 
+# Import our auth modules
+from auth.jwt_handler import JWTHandler
+from middleware.auth import AuthMiddleware
+
 # Configure structured logging
 logging.basicConfig(
     level=logging.INFO,
@@ -20,9 +24,9 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 
-class GatekeeperGateway:
+class Gatekeeper:
     """
-    Core API Gateway with routing, health checks, and metrics.
+    Core API Gateway with routing, health checks, metrics, and authentication.
     Designed for compliance and enterprise deployments.
     """
     
@@ -30,8 +34,29 @@ class GatekeeperGateway:
         self.routes = {}
         self.start_time = time.time()
         self.request_count = 0
+        
+        # Initialize JWT handler
+        self.jwt_handler = JWTHandler(token_expiry=3600)  # 1 hour tokens
+        self.auth_middleware = AuthMiddleware(self.jwt_handler)
+        
+        # Demo user database (replace with real database in production)
+        self.users = {
+            'admin': {
+                'user_id': 1,
+                'username': 'admin',
+                'password': 'admin123',  # In production: use bcrypt hashed passwords
+                'role': 'admin'
+            },
+            'demo': {
+                'user_id': 2,
+                'username': 'demo',
+                'password': 'demo123',
+                'role': 'user'
+            }
+        }
+        
         self._register_routes()
-        logger.info("Gatekeeper initialized")
+        logger.info("Gatekeeper initialized with JWT authentication")
     
     def route(self, path, methods=None):
         """Decorator to register routes"""
@@ -86,6 +111,7 @@ class GatekeeperGateway:
                         margin-right: 8px;
                     }}
                     .method.post {{ background: #f59e0b; }}
+                    .method.protected {{ background: #ef4444; }}
                     code {{
                         background: #e5e7eb;
                         padding: 2px 6px;
@@ -98,19 +124,51 @@ class GatekeeperGateway:
                         background: #dcfce7;
                         border-radius: 6px;
                     }}
+                    .auth-demo {{
+                        background: #fef3c7;
+                        padding: 12px;
+                        border-radius: 6px;
+                        margin: 20px 0;
+                    }}
                 </style>
             </head>
             <body>
-                <h1>🚀 Gatekeeper</h1>
-                <p><strong>Status:</strong> Running</p>
+                <h1>Gatekeeper</h1>
+                <p><strong>Status:</strong> Running with JWT Authentication</p>
                 <p>Your API security checkpoint for enterprise compliance.</p>
                 
-                <h2>Available Endpoints</h2>
+                <div class="auth-demo">
+                    <strong>Demo Credentials:</strong><br>
+                    Username: <code>admin</code> / Password: <code>admin123</code><br>
+                    Username: <code>demo</code> / Password: <code>demo123</code>
+                </div>
+                
+                <h2>Authentication Endpoints</h2>
+                
+                <div class="endpoint">
+                    <span class="method post">POST</span>
+                    <code>/auth/login</code>
+                    <p>Login and receive JWT token</p>
+                </div>
+                
+                <div class="endpoint">
+                    <span class="method post">POST</span>
+                    <code>/auth/refresh</code>
+                    <p>Refresh an existing token</p>
+                </div>
+                
+                <div class="endpoint">
+                    <span class="method">GET</span>
+                    <code>/auth/verify</code>
+                    <p>Verify token validity</p>
+                </div>
+                
+                <h2>Public Endpoints</h2>
                 
                 <div class="endpoint">
                     <span class="method">GET</span>
                     <code>/health</code>
-                    <p>Health check endpoint (returns 200 if service is healthy)</p>
+                    <p>Health check endpoint</p>
                 </div>
                 
                 <div class="endpoint">
@@ -125,39 +183,139 @@ class GatekeeperGateway:
                     <p>Prometheus-compatible metrics</p>
                 </div>
                 
+                <h2>Protected Endpoints (Require Authentication)</h2>
+                
                 <div class="endpoint">
-                    <span class="method">GET</span>
+                    <span class="method protected">GET</span>
                     <code>/api/routes</code>
                     <p>List all registered routes</p>
                 </div>
                 
                 <div class="endpoint">
-                    <span class="method">GET</span>
+                    <span class="method protected">GET</span>
                     <code>/api/status</code>
                     <p>Server status and statistics</p>
                 </div>
                 
                 <div class="endpoint">
-                    <span class="method post">POST</span>
+                    <span class="method post protected">POST</span>
                     <code>/api/echo</code>
-                    <p>Echo endpoint for testing (returns your JSON payload)</p>
+                    <p>Echo endpoint for testing</p>
+                </div>
+                
+                <div class="endpoint">
+                    <span class="method protected">GET</span>
+                    <code>/api/profile</code>
+                    <p>Get authenticated user profile</p>
                 </div>
                 
                 <div class="status">
-                    <strong>✅ Service is operational</strong><br>
+                    <strong>Service is operational</strong><br>
                     Uptime: {self._get_uptime()}<br>
                     Requests served: {self.request_count}
                 </div>
                 
                 <hr>
                 <p style="color: #64748b; font-size: 14px;">
-                    Gatekeeper v0.1.0 | 
-                    <a href="https://github.com/yourusername/nexus-gateway">Documentation</a>
+                    Gatekeeper v0.2.0 | 
+                    <a href="https://github.com/kennethkabogo/gatekeeper">Documentation</a>
                 </p>
             </body>
             </html>
             """
             return self.html_response(html)
+        
+        # ===== Authentication Endpoints =====
+        
+        @self.route('/auth/login', ['POST'])
+        def login(environ):
+            """Login endpoint - returns JWT token"""
+            body = self._get_request_body(environ)
+            
+            if not body or 'username' not in body or 'password' not in body:
+                return self.json_response({
+                    'error': 'Missing credentials',
+                    'message': 'Provide username and password'
+                }, '400 Bad Request')
+            
+            username = body['username']
+            password = body['password']
+            
+            # Validate credentials
+            user = self.users.get(username)
+            if not user or user['password'] != password:
+                logger.warning(f'{{"event": "login_failed", "username": "{username}"}}')
+                return self.json_response({
+                    'error': 'Invalid credentials'
+                }, '401 Unauthorized')
+            
+            # Generate token
+            token = self.jwt_handler.generate_token(
+                user_id=user['user_id'],
+                username=user['username'],
+                additional_claims={'role': user['role']}
+            )
+            
+            logger.info(f'{{"event": "login_success", "username": "{username}"}}')
+            
+            return self.json_response({
+                'token': token,
+                'token_type': 'Bearer',
+                'expires_in': self.jwt_handler.token_expiry,
+                'user': {
+                    'user_id': user['user_id'],
+                    'username': user['username'],
+                    'role': user['role']
+                }
+            })
+        
+        @self.route('/auth/refresh', ['POST'])
+        def refresh(environ):
+            """Refresh token endpoint"""
+            token = self.auth_middleware.extract_token(environ)
+            
+            if not token:
+                return self.json_response({
+                    'error': 'Missing token'
+                }, '400 Bad Request')
+            
+            try:
+                new_token = self.jwt_handler.refresh_token(token)
+                return self.json_response({
+                    'token': new_token,
+                    'token_type': 'Bearer',
+                    'expires_in': self.jwt_handler.token_expiry
+                })
+            except Exception as e:
+                return self.json_response({
+                    'error': 'Token refresh failed',
+                    'message': str(e)
+                }, '401 Unauthorized')
+        
+        @self.route('/auth/verify', ['GET'])
+        def verify(environ):
+            """Verify token validity"""
+            token = self.auth_middleware.extract_token(environ)
+            
+            if not token:
+                return self.json_response({
+                    'valid': False,
+                    'error': 'Missing token'
+                }, '400 Bad Request')
+            
+            try:
+                payload = self.jwt_handler.validate_token(token)
+                return self.json_response({
+                    'valid': True,
+                    'payload': payload
+                })
+            except Exception as e:
+                return self.json_response({
+                    'valid': False,
+                    'error': str(e)
+                })
+        
+        # ===== Public Endpoints =====
         
         @self.route('/health', ['GET'])
         def health(environ):
@@ -189,7 +347,7 @@ gatekeeper_requests_total {self.request_count}
 
 # HELP gatekeeper_info Server information
 # TYPE gatekeeper_info gauge
-gatekeeper_info{{version="0.1.0"}} 1
+gatekeeper_info{{version="0.2.0"}} 1
 """
             return {
                 'status': '200 OK',
@@ -197,9 +355,12 @@ gatekeeper_info{{version="0.1.0"}} 1
                 'body': metrics_text
             }
         
+        # ===== Protected Endpoints =====
+        
         @self.route('/api/routes', ['GET'])
+        @self.auth_middleware.require_auth
         def list_routes(environ):
-            """List all registered routes"""
+            """List all registered routes (PROTECTED)"""
             routes = {}
             for key in self.routes.keys():
                 method, path = key.split(':', 1)
@@ -218,27 +379,47 @@ gatekeeper_info{{version="0.1.0"}} 1
             })
         
         @self.route('/api/status', ['GET'])
+        @self.auth_middleware.require_auth
         def status(environ):
-            """Server status and statistics"""
+            """Server status and statistics (PROTECTED)"""
+            user = environ.get('gatekeeper.user', {})
             return self.json_response({
-                'service': 'nexus-gateway',
-                'version': '0.1.0',
+                'service': 'gatekeeper',
+                'version': '0.2.0',
                 'status': 'operational',
                 'uptime_seconds': int(time.time() - self.start_time),
                 'uptime_human': self._get_uptime(),
                 'requests_served': self.request_count,
+                'authenticated_as': user.get('username'),
                 'timestamp': datetime.utcnow().isoformat() + 'Z'
             })
         
         @self.route('/api/echo', ['POST'])
+        @self.auth_middleware.require_auth
         def echo(environ):
-            """Echo endpoint for testing"""
+            """Echo endpoint for testing (PROTECTED)"""
             body = self._get_request_body(environ)
+            user = environ.get('gatekeeper.user', {})
+            
             return self.json_response({
                 'echo': body,
                 'received_at': datetime.utcnow().isoformat() + 'Z',
+                'authenticated_as': user.get('username'),
                 'client_ip': environ.get('REMOTE_ADDR'),
                 'user_agent': environ.get('HTTP_USER_AGENT')
+            })
+        
+        @self.route('/api/profile', ['GET'])
+        @self.auth_middleware.require_auth
+        def profile(environ):
+            """Get authenticated user profile (PROTECTED)"""
+            user = environ.get('gatekeeper.user', {})
+            return self.json_response({
+                'user_id': user.get('user_id'),
+                'username': user.get('username'),
+                'role': user.get('role'),
+                'token_issued_at': user.get('iat'),
+                'token_expires_at': user.get('exp')
             })
     
     def _get_request_body(self, environ):
@@ -282,7 +463,7 @@ gatekeeper_info{{version="0.1.0"}} 1
             'status': status,
             'headers': [
                 ('Content-Type', 'application/json'),
-                ('X-Gatekeeper-Version', '0.1.0')
+                ('X-Gatekeeper-Version', '0.2.0')
             ],
             'body': json.dumps(data, indent=2)
         }
@@ -293,7 +474,7 @@ gatekeeper_info{{version="0.1.0"}} 1
             'status': status,
             'headers': [
                 ('Content-Type', 'text/html; charset=utf-8'),
-                ('X-Gatekeeper-Version', '0.1.0')
+                ('X-Gatekeeper-Version', '0.2.0')
             ],
             'body': html
         }
@@ -350,20 +531,20 @@ def main():
     port = int(os.getenv('PORT', 8000))
     host = os.getenv('HOST', '0.0.0.0')
     
-    app = GatekeeperGateway()
+    app = Gatekeeper()
     
     logger.info(f'{{"event": "server_starting", "host": "{host}", "port": {port}}}')
-    print(f"🚀 Gatekeeper starting on http://{host}:{port}")
-    print(f"📊 Health check: http://{host}:{port}/health")
-    print(f"📈 Metrics: http://{host}:{port}/metrics")
-    print(f"📝 Press Ctrl+C to stop")
+    print(f"Gatekeeper starting on http://{host}:{port}")
+    print(f"Health check: http://{host}:{port}/health")
+    print(f"Metrics: http://{host}:{port}/metrics")
+    print(f"Press Ctrl+C to stop")
     
     with make_server(host, port, app) as httpd:
         try:
             httpd.serve_forever()
         except KeyboardInterrupt:
             logger.info('{"event": "server_stopping"}')
-            print("\n👋 Server stopped gracefully")
+            print("\nServer stopped gracefully")
 
 
 if __name__ == '__main__':
