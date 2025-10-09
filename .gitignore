@@ -49,3 +49,4 @@ htmlcov/
 # Backup files
 *.backup*
 server.py.backup*
+audit.db

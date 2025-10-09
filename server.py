@@ -17,6 +17,7 @@ from middleware.auth import AuthMiddleware
 from middleware.rate_limiter import RateLimiter
 from middleware.cors import CORSMiddleware
 from middleware.request_id import RequestIDMiddleware
+from middleware.audit_logger import AuditLogger
 from config.config_loader import ConfigLoader
 
 # Configure structured logging
@@ -98,6 +99,10 @@ class Gatekeeper:
         # Initialize Request ID tracking
         self.request_id_middleware = RequestIDMiddleware()
         logger.info("Request ID tracking enabled")
+        
+        # Initialize Audit Logger
+        self.audit_logger = AuditLogger('audit.db')
+        logger.info("Audit logging enabled")
         
         # Demo user database (replace with real database in production)
         self.users = {
@@ -220,15 +225,16 @@ class Gatekeeper:
             </head>
             <body>
                 <h1>Gatekeeper</h1>
-                <p><strong>Status:</strong> Operational with Phase 2 Complete</p>
+                <p><strong>Status:</strong> Phase 3 - Compliance Features</p>
                 <p>Your API security checkpoint for enterprise compliance.</p>
                 
                 <div class="config-info">
-                    <strong>Phase 2 Features:</strong><br>
+                    <strong>Features:</strong><br>
                     JWT Authentication: Enabled (RS256)<br>
                     Rate Limiting: {rate_limit_status}<br>
                     CORS: {cors_status}<br>
                     Request ID Tracing: Enabled<br>
+                    Audit Logging: Enabled (SQLite)<br>
                     YAML Configuration: Enabled<br>
                     JWT Token Expiry: {self.config.get('jwt', 'token_expiry')}s<br>
                     <small>Edit config.yaml to customize</small>
@@ -245,7 +251,7 @@ class Gatekeeper:
                 <div class="endpoint">
                     <span class="method post">POST</span>
                     <code>/auth/login</code>
-                    <p>Login and receive JWT token</p>
+                    <p>Login and receive JWT token (audit logged)</p>
                 </div>
                 
                 <div class="endpoint">
@@ -306,6 +312,12 @@ class Gatekeeper:
                     <p>Get authenticated user profile</p>
                 </div>
                 
+                <div class="endpoint">
+                    <span class="method protected">GET</span>
+                    <code>/api/audit/events</code>
+                    <p>View audit log events (admin only)</p>
+                </div>
+                
                 <div class="status">
                     <strong>Service is operational</strong><br>
                     Uptime: {self._get_uptime()}<br>
@@ -314,7 +326,7 @@ class Gatekeeper:
                 
                 <hr>
                 <p style="color: #64748b; font-size: 14px;">
-                    Gatekeeper v0.2.0 | 
+                    Gatekeeper v0.3.0 | 
                     <a href="https://github.com/kennethkabogo/gatekeeper">Documentation</a>
                 </p>
             </body>
@@ -346,6 +358,15 @@ class Gatekeeper:
             user = self.users.get(username)
             if not user or user['password'] != password:
                 logger.warning(f'{{"event": "login_failed", "username": "{username}"}}')
+                
+                # Log failed login attempt
+                self.audit_logger.log_login_attempt(
+                    environ, 
+                    username, 
+                    success=False,
+                    details={'reason': 'invalid_credentials'}
+                )
+                
                 return self.json_response({
                     'error': 'Invalid credentials'
                 }, '401 Unauthorized')
@@ -358,6 +379,14 @@ class Gatekeeper:
             )
             
             logger.info(f'{{"event": "login_success", "username": "{username}"}}')
+            
+            # Log successful login
+            self.audit_logger.log_login_attempt(
+                environ,
+                username,
+                success=True,
+                details={'user_id': user['user_id'], 'role': user['role']}
+            )
             
             return self.json_response({
                 'token': token,
@@ -475,7 +504,7 @@ gatekeeper_requests_total {self.request_count}
 
 # HELP gatekeeper_info Server information
 # TYPE gatekeeper_info gauge
-gatekeeper_info{{version="0.2.0"}} 1
+gatekeeper_info{{version="0.3.0"}} 1
 """
             return {
                 'status': '200 OK',
@@ -523,7 +552,7 @@ gatekeeper_info{{version="0.2.0"}} 1
             
             return self.json_response({
                 'service': 'gatekeeper',
-                'version': '0.2.0',
+                'version': '0.3.0',
                 'status': 'operational',
                 'request_id': request_id,
                 'features': {
@@ -531,7 +560,8 @@ gatekeeper_info{{version="0.2.0"}} 1
                     'rate_limiting': self.rate_limiter is not None,
                     'cors': self.cors_middleware is not None,
                     'yaml_config': True,
-                    'request_id_tracing': True
+                    'request_id_tracing': True,
+                    'audit_logging': True
                 },
                 'uptime_seconds': int(time.time() - self.start_time),
                 'uptime_human': self._get_uptime(),
@@ -552,6 +582,9 @@ gatekeeper_info{{version="0.2.0"}} 1
             body = self._get_request_body(environ)
             user = environ.get('gatekeeper.user', {})
             request_id = environ.get('gatekeeper.request_id', 'unknown')
+            
+            # Log API access
+            self.audit_logger.log_api_access(environ, success=True, details={'endpoint': 'echo'})
             
             return self.json_response({
                 'echo': body,
@@ -585,6 +618,54 @@ gatekeeper_info{{version="0.2.0"}} 1
         )
         self.routes['GET:/api/profile'] = protected_profile
         self.routes['OPTIONS:/api/profile'] = protected_profile
+        
+        # ===== Audit Log Endpoints =====
+        
+        @self.route('/api/audit/events', ['GET', 'OPTIONS'])
+        def audit_events(environ):
+            """Get audit log events (PROTECTED - admin only)"""
+            user = environ.get('gatekeeper.user', {})
+            
+            # Check if user is admin
+            if user.get('role') != 'admin':
+                return self.json_response({
+                    'error': 'Forbidden',
+                    'message': 'Admin access required'
+                }, '403 Forbidden')
+            
+            # Get query parameters
+            query_string = environ.get('QUERY_STRING', '')
+            params = {}
+            for item in query_string.split('&'):
+                if '=' in item:
+                    key, value = item.split('=', 1)
+                    params[key] = value
+            
+            limit = int(params.get('limit', 50))
+            offset = int(params.get('offset', 0))
+            event_type = params.get('event_type')
+            username = params.get('username')
+            
+            # Get events
+            events = self.audit_logger.get_events(
+                limit=limit,
+                offset=offset,
+                event_type=event_type,
+                username=username
+            )
+            
+            return self.json_response({
+                'events': events,
+                'count': len(events),
+                'limit': limit,
+                'offset': offset
+            })
+        
+        protected_audit = self._apply_middleware(
+            self.auth_middleware.require_auth(audit_events)
+        )
+        self.routes['GET:/api/audit/events'] = protected_audit
+        self.routes['OPTIONS:/api/audit/events'] = protected_audit
     
     def _get_request_body(self, environ):
         """Parse request body"""
@@ -627,7 +708,7 @@ gatekeeper_info{{version="0.2.0"}} 1
             'status': status,
             'headers': [
                 ('Content-Type', 'application/json'),
-                ('X-Gatekeeper-Version', '0.2.0')
+                ('X-Gatekeeper-Version', '0.3.0')
             ],
             'body': json.dumps(data, indent=2)
         }
@@ -638,7 +719,7 @@ gatekeeper_info{{version="0.2.0"}} 1
             'status': status,
             'headers': [
                 ('Content-Type', 'text/html; charset=utf-8'),
-                ('X-Gatekeeper-Version', '0.2.0')
+                ('X-Gatekeeper-Version', '0.3.0')
             ],
             'body': html
         }
@@ -703,7 +784,7 @@ def main():
     logger.info(f'{{"event": "server_starting", "host": "{host}", "port": {port}}}')
     print(f"Gatekeeper starting on http://{host}:{port}")
     print(f"Configuration: YAML-based (config.yaml)")
-    print(f"Phase 2 Features: JWT, Rate Limiting, CORS, Request ID Tracing")
+    print(f"Phase 3: Audit Logging enabled")
     print(f"Health check: http://{host}:{port}/health")
     print(f"Press Ctrl+C to stop")
     

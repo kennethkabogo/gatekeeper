@@ -135,3 +135,12 @@ Contributions are welcome. Please:
 GPL-3.0 (Open Core) - Core gateway is free, premium modules require commercial license
 
 Built for compliance officers and DevOps teams
+
+## Security Note
+
+The demo credentials (admin/admin123, demo/demo123) are for testing only.
+In production:
+- Replace with real user database
+- Use bcrypt for password hashing
+- Store JWT keys securely (not generated on each restart)
+- Use environment variables for sensitive config
