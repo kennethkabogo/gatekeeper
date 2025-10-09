@@ -14,6 +14,7 @@ from urllib.parse import parse_qs
 # Import our auth modules
 from auth.jwt_handler import JWTHandler
 from middleware.auth import AuthMiddleware
+from middleware.rate_limiter import RateLimiter
 
 # Configure structured logging
 logging.basicConfig(
@@ -26,7 +27,7 @@ logger = logging.getLogger(__name__)
 
 class Gatekeeper:
     """
-    Core API Gateway with routing, health checks, metrics, and authentication.
+    Core API Gateway with routing, health checks, metrics, authentication, and rate limiting.
     Designed for compliance and enterprise deployments.
     """
     
@@ -38,6 +39,13 @@ class Gatekeeper:
         # Initialize JWT handler
         self.jwt_handler = JWTHandler(token_expiry=3600)  # 1 hour tokens
         self.auth_middleware = AuthMiddleware(self.jwt_handler)
+        
+        # Initialize rate limiter
+        # Default: 100 req/min for anonymous, 1000 req/min for authenticated
+        self.rate_limiter = RateLimiter(default_limit=100, window_seconds=60)
+        
+        # Set stricter limits for auth endpoints to prevent brute force
+        self.rate_limiter.set_endpoint_limit('/auth/login', 10)  # 10 login attempts per minute
         
         # Demo user database (replace with real database in production)
         self.users = {
@@ -56,7 +64,7 @@ class Gatekeeper:
         }
         
         self._register_routes()
-        logger.info("Gatekeeper initialized with JWT authentication")
+        logger.info("Gatekeeper initialized with JWT authentication and rate limiting")
     
     def route(self, path, methods=None):
         """Decorator to register routes"""
@@ -74,6 +82,7 @@ class Gatekeeper:
         """Register all core routes"""
         
         @self.route('/', ['GET'])
+        @self.rate_limiter.limit
         def home(environ):
             """Landing page with API documentation"""
             html = f"""
@@ -130,12 +139,25 @@ class Gatekeeper:
                         border-radius: 6px;
                         margin: 20px 0;
                     }}
+                    .rate-limit {{
+                        background: #e0e7ff;
+                        padding: 12px;
+                        border-radius: 6px;
+                        margin: 20px 0;
+                    }}
                 </style>
             </head>
             <body>
                 <h1>Gatekeeper</h1>
-                <p><strong>Status:</strong> Running with JWT Authentication</p>
+                <p><strong>Status:</strong> Running with JWT Authentication & Rate Limiting</p>
                 <p>Your API security checkpoint for enterprise compliance.</p>
+                
+                <div class="rate-limit">
+                    <strong>Rate Limits:</strong><br>
+                    Anonymous: 100 requests/minute<br>
+                    Authenticated: 1000 requests/minute<br>
+                    Login endpoint: 10 attempts/minute
+                </div>
                 
                 <div class="auth-demo">
                     <strong>Demo Credentials:</strong><br>
@@ -148,7 +170,7 @@ class Gatekeeper:
                 <div class="endpoint">
                     <span class="method post">POST</span>
                     <code>/auth/login</code>
-                    <p>Login and receive JWT token</p>
+                    <p>Login and receive JWT token (Limited: 10/min)</p>
                 </div>
                 
                 <div class="endpoint">
@@ -228,8 +250,9 @@ class Gatekeeper:
         # ===== Authentication Endpoints =====
         
         @self.route('/auth/login', ['POST'])
+        @self.rate_limiter.limit
         def login(environ):
-            """Login endpoint - returns JWT token"""
+            """Login endpoint - returns JWT token (RATE LIMITED: 10/min)"""
             body = self._get_request_body(environ)
             
             if not body or 'username' not in body or 'password' not in body:
@@ -270,6 +293,7 @@ class Gatekeeper:
             })
         
         @self.route('/auth/refresh', ['POST'])
+        @self.rate_limiter.limit
         def refresh(environ):
             """Refresh token endpoint"""
             token = self.auth_middleware.extract_token(environ)
@@ -293,6 +317,7 @@ class Gatekeeper:
                 }, '401 Unauthorized')
         
         @self.route('/auth/verify', ['GET'])
+        @self.rate_limiter.limit
         def verify(environ):
             """Verify token validity"""
             token = self.auth_middleware.extract_token(environ)
@@ -319,7 +344,7 @@ class Gatekeeper:
         
         @self.route('/health', ['GET'])
         def health(environ):
-            """Health check endpoint"""
+            """Health check endpoint (NO rate limit for monitoring)"""
             return self.json_response({
                 'status': 'healthy',
                 'timestamp': datetime.utcnow().isoformat() + 'Z'
@@ -327,13 +352,14 @@ class Gatekeeper:
         
         @self.route('/ready', ['GET'])
         def ready(environ):
-            """Readiness probe (Kubernetes compatible)"""
+            """Readiness probe (NO rate limit for orchestration)"""
             return self.json_response({
                 'status': 'ready',
                 'timestamp': datetime.utcnow().isoformat() + 'Z'
             })
         
         @self.route('/metrics', ['GET'])
+        @self.rate_limiter.limit
         def metrics(environ):
             """Prometheus-compatible metrics"""
             uptime = time.time() - self.start_time
@@ -358,6 +384,7 @@ gatekeeper_info{{version="0.2.0"}} 1
         # ===== Protected Endpoints =====
         
         @self.route('/api/routes', ['GET'])
+        @self.rate_limiter.limit
         @self.auth_middleware.require_auth
         def list_routes(environ):
             """List all registered routes (PROTECTED)"""
@@ -379,6 +406,7 @@ gatekeeper_info{{version="0.2.0"}} 1
             })
         
         @self.route('/api/status', ['GET'])
+        @self.rate_limiter.limit
         @self.auth_middleware.require_auth
         def status(environ):
             """Server status and statistics (PROTECTED)"""
@@ -395,6 +423,7 @@ gatekeeper_info{{version="0.2.0"}} 1
             })
         
         @self.route('/api/echo', ['POST'])
+        @self.rate_limiter.limit
         @self.auth_middleware.require_auth
         def echo(environ):
             """Echo endpoint for testing (PROTECTED)"""
@@ -410,6 +439,7 @@ gatekeeper_info{{version="0.2.0"}} 1
             })
         
         @self.route('/api/profile', ['GET'])
+        @self.rate_limiter.limit
         @self.auth_middleware.require_auth
         def profile(environ):
             """Get authenticated user profile (PROTECTED)"""
@@ -537,6 +567,7 @@ def main():
     print(f"Gatekeeper starting on http://{host}:{port}")
     print(f"Health check: http://{host}:{port}/health")
     print(f"Metrics: http://{host}:{port}/metrics")
+    print(f"Rate limits: 100/min (anonymous), 1000/min (authenticated)")
     print(f"Press Ctrl+C to stop")
     
     with make_server(host, port, app) as httpd:
